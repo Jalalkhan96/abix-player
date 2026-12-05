@@ -1538,7 +1538,9 @@ public class MainActivity extends Activity {
         gc.addView(sectionHeader(R.drawable.ic_tune, "General"));
         Button clearCache = makeBtn("Clear cache", false);
         clearCache.setOnClickListener(v -> {
-            deleteRecursive(getCacheDir());
+            File[] cachedFiles = getCacheDir().listFiles();
+            if (cachedFiles != null) for (File cached : cachedFiles) deleteRecursive(cached);
+            synchronized (artCache) { artCache.clear(); }
             toast("Cache cleared");
         });
         LinearLayout.LayoutParams g1 = new LinearLayout.LayoutParams(
@@ -1791,8 +1793,8 @@ public class MainActivity extends Activity {
         String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         for (int i = 0; i < allTitles.size(); i++) {
             String a = allArtists.get(i);
-            if (needle.isEmpty() || allTitles.get(i).toLowerCase().contains(needle)
-                || (a != null && a.toLowerCase().contains(needle))) {
+            if (needle.isEmpty() || allTitles.get(i).toLowerCase(Locale.ROOT).contains(needle)
+                || (a != null && a.toLowerCase(Locale.ROOT).contains(needle))) {
                 shownTitles.add(allTitles.get(i));
                 shownArtists.add(a);
                 shownDurations.add(allDurations.get(i));
@@ -1843,12 +1845,10 @@ public class MainActivity extends Activity {
 
     private String nameFromUri(Uri uri) {
         String n = null;
-        try {
-            Cursor c = getContentResolver().query(uri, null, null, null, null);
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
             if (c != null) {
                 int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
                 if (idx >= 0 && c.moveToFirst()) n = c.getString(idx);
-                c.close();
             }
         } catch (Exception ignored) {}
         return n != null ? n : "Picked file";
@@ -2129,14 +2129,16 @@ public class MainActivity extends Activity {
                 }
             }
             runOnUiThread(() -> {
-                if (key.equals(lastArtUri[deck])) showArt(deck, result);
+                if (!isFinishing() && !isDestroyed() && key.equals(lastArtUri[deck])) {
+                    showArt(deck, result);
+                }
             });
         }).start();
     }
 
     private String fmt(int ms) {
-        int sec = ms / 1000;
-        return (sec / 60) + ":" + String.format("%02d", sec % 60);
+        int sec = Math.max(0, ms) / 1000;
+        return (sec / 60) + ":" + String.format(Locale.ROOT, "%02d", sec % 60);
     }
 
     private void toast(String s) {
