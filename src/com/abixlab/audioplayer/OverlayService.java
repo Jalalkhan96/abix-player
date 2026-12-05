@@ -26,6 +26,8 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams params;
     private boolean surfaceReady = false;
     private boolean started = false;
+    private boolean mediaPrepared = false;
+    private boolean playWhenPrepared = true;
     private float sizeScale = 0.62f;
     private SurfaceView surfaceView;
 
@@ -108,8 +110,15 @@ public class OverlayService extends Service {
                         player.setDataSource(OverlayService.this, uri);
                         player.setLooping(true);
                         player.setOnPreparedListener(mp -> {
-                            try { mp.start(); playBtn.setText("Pause"); }
-                            catch (IllegalStateException ignored) { stopSelf(); }
+                            mediaPrepared = true;
+                            try {
+                                if (playWhenPrepared) {
+                                    mp.start();
+                                    playBtn.setText("Pause");
+                                } else {
+                                    playBtn.setText("Play");
+                                }
+                            } catch (IllegalStateException ignored) { stopSelf(); }
                         });
                         player.prepareAsync();
                     }
@@ -118,13 +127,28 @@ public class OverlayService extends Service {
             @Override
             public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {}
             @Override
-            public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; }
+            public void surfaceDestroyed(SurfaceHolder holder) {
+                surfaceReady = false;
+                try { if (player != null) player.setDisplay(null); } catch (Exception ignored) {}
+            }
         });
 
         playBtn.setOnClickListener(v -> {
+            if (!mediaPrepared) {
+                playWhenPrepared = !playWhenPrepared;
+                playBtn.setText(playWhenPrepared ? "Pause" : "Play");
+                return;
+            }
             try {
-                if (player.isPlaying()) { player.pause(); playBtn.setText("Play"); }
-                else { player.start(); playBtn.setText("Pause"); }
+                if (player.isPlaying()) {
+                    player.pause();
+                    playWhenPrepared = false;
+                    playBtn.setText("Play");
+                } else {
+                    player.start();
+                    playWhenPrepared = true;
+                    playBtn.setText("Pause");
+                }
             } catch (Exception ignored) {}
         });
         sizeBtn.setOnClickListener(v -> {
