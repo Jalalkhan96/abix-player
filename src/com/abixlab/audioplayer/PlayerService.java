@@ -494,8 +494,8 @@ public class PlayerService extends Service {
 
     private void onHeadsetOut() {
         if (!headsetAutoEnabled()) return;
-        wasPlayingA = isPlaying(deckA);
-        wasPlayingB = isPlaying(deckB);
+        wasPlayingA = isPlaying(deckA) || pendingPlayA;
+        wasPlayingB = isPlaying(deckB) || pendingPlayB;
         if (wasPlayingA || wasPlayingB) {
             pausedByHeadset = true;
             pauseDeck(deckA);
