@@ -1556,7 +1556,7 @@ public class MainActivity extends Activity {
             recreate();
         });
         gc.addView(reset);
-        gc.addView(makeText("\nABIX Player 4.1\nA dual-deck audio and video player with split-ear playback, bass boost with a three-band equalizer, background play with notification controls, headphone auto play/pause, floating overlay video, playlists, favorites and a sleep timer.", 12, true));
+        gc.addView(makeText("\nABIX Player 4.3\nA dual-deck audio and video player with split-ear playback, bass boost with a three-band equalizer, background play with notification controls, headphone auto play/pause, floating overlay video, playlists, favorites and a sleep timer.", 12, true));
         page.addView(gc);
         refreshFontChips();
     }
