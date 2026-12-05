@@ -10,7 +10,7 @@ BT="$SDK/build-tools/35.0.0"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"
 KS="$HOME/workspace/abix-player/audioplayer.keystore"
 KSPASS="$(cat "$HOME/workspace/abix-player/keystore-password.txt")"
-OUT="$HOME/workspace/your_files/ABIX-Player-4.2.apk"
+OUT="$HOME/workspace/your_files/ABIX-Player-4.3.apk"
 
 rm -rf build
 mkdir -p build/gen build/classes build/dex
@@ -21,7 +21,7 @@ echo "[1/6] aapt2 compile + link"
   --manifest AndroidManifest.xml build/res.zip \
   -A assets --java build/gen \
   --min-sdk-version 26 --target-sdk-version 35 \
-  --version-code 6 --version-name 4.2
+  --version-code 7 --version-name 4.3
 
 echo "[2/6] javac"
 find src build/gen -name '*.java' > build/sources.txt
