@@ -26,6 +26,8 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams params;
     private boolean surfaceReady = false;
     private boolean started = false;
+    private boolean mediaPrepared = false;
+    private boolean playWhenPrepared = true;
     private float sizeScale = 0.62f;
     private SurfaceView surfaceView;
 
@@ -36,7 +38,7 @@ public class OverlayService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String uriStr = intent != null ? intent.getStringExtra("uri") : null;
         if (uriStr == null) { stopSelf(); return START_NOT_STICKY; }
-        if (overlayView != null) { stopSelf(); return START_NOT_STICKY; }
+        if (overlayView != null) return START_STICKY;
         buildOverlay(Uri.parse(uriStr));
         return START_STICKY;
     }
@@ -49,10 +51,12 @@ public class OverlayService extends Service {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(4, 4, 4, 4);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xE61E1A33);
-        bg.setCornerRadius(18);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xF0222924, 0xEE171D19});
+        bg.setCornerRadius(22);
+        bg.setStroke(1, 0x667E9A84);
         box.setBackground(bg);
+        if (Build.VERSION.SDK_INT >= 21) box.setElevation(14f);
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -60,16 +64,13 @@ public class OverlayService extends Service {
 
         final Button playBtn = new Button(this);
         playBtn.setText("Pause");
-        playBtn.setTextSize(13);
-        playBtn.setAllCaps(false);
+        styleOverlayButton(playBtn, true);
         final Button sizeBtn = new Button(this);
         sizeBtn.setText("Size");
-        sizeBtn.setTextSize(13);
-        sizeBtn.setAllCaps(false);
+        styleOverlayButton(sizeBtn, false);
         final Button closeBtn = new Button(this);
         closeBtn.setText("Close");
-        closeBtn.setTextSize(13);
-        closeBtn.setAllCaps(false);
+        styleOverlayButton(closeBtn, false);
         bar.addView(playBtn);
         bar.addView(sizeBtn);
         bar.addView(closeBtn);
@@ -94,6 +95,10 @@ public class OverlayService extends Service {
         params.y = 120;
 
         player = new MediaPlayer();
+        player.setOnErrorListener((mp, what, extra) -> {
+            stopSelf();
+            return true;
+        });
         surface.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override
             public void surfaceCreated(SurfaceHolder holder) {
@@ -104,21 +109,46 @@ public class OverlayService extends Service {
                         started = true;
                         player.setDataSource(OverlayService.this, uri);
                         player.setLooping(true);
+                        player.setOnPreparedListener(mp -> {
+                            mediaPrepared = true;
+                            try {
+                                if (playWhenPrepared) {
+                                    mp.start();
+                                    playBtn.setText("Pause");
+                                } else {
+                                    playBtn.setText("Play");
+                                }
+                            } catch (IllegalStateException ignored) { stopSelf(); }
+                        });
                         player.prepareAsync();
-                        player.setOnPreparedListener(mp -> mp.start());
                     }
                 } catch (Exception ignored) {}
             }
             @Override
             public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {}
             @Override
-            public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; }
+            public void surfaceDestroyed(SurfaceHolder holder) {
+                surfaceReady = false;
+                try { if (player != null) player.setDisplay(null); } catch (Exception ignored) {}
+            }
         });
 
         playBtn.setOnClickListener(v -> {
+            if (!mediaPrepared) {
+                playWhenPrepared = !playWhenPrepared;
+                playBtn.setText(playWhenPrepared ? "Pause" : "Play");
+                return;
+            }
             try {
-                if (player.isPlaying()) { player.pause(); playBtn.setText("Play"); }
-                else { player.start(); playBtn.setText("Pause"); }
+                if (player.isPlaying()) {
+                    player.pause();
+                    playWhenPrepared = false;
+                    playBtn.setText("Play");
+                } else {
+                    player.start();
+                    playWhenPrepared = true;
+                    playBtn.setText("Pause");
+                }
             } catch (Exception ignored) {}
         });
         sizeBtn.setOnClickListener(v -> {
@@ -161,11 +191,32 @@ public class OverlayService extends Service {
         try { wm.addView(overlayView, params); } catch (Exception e) { stopSelf(); }
     }
 
+    private void styleOverlayButton(Button button, boolean primary) {
+        button.setAllCaps(false);
+        button.setTextSize(12);
+        button.setTextColor(primary ? Color.WHITE : 0xFFE4EAE3);
+        button.setMinHeight(38);
+        button.setMinimumHeight(38);
+        button.setPadding(14, 4, 14, 4);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(primary ? 0xFF647F69 : 0x553C493F);
+        shape.setCornerRadius(14);
+        shape.setStroke(1, 0x557D9B83);
+        button.setBackground(shape);
+    }
+
     @Override
     public void onDestroy() {
-        try { if (player != null) { player.stop(); player.release(); } } catch (Exception ignored) {}
-        try { if (overlayView != null && wm != null) wm.removeView(overlayView); } catch (Exception ignored) {}
+        if (player != null) {
+            try { if (player.isPlaying()) player.stop(); } catch (Exception ignored) {}
+            try { player.release(); } catch (Exception ignored) {}
+            player = null;
+        }
+        try {
+            if (overlayView != null && wm != null) wm.removeView(overlayView);
+        } catch (Exception ignored) {}
         overlayView = null;
+        surfaceView = null;
         super.onDestroy();
     }
 }

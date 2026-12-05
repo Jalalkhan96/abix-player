@@ -2,7 +2,7 @@
 
 A lightweight Android audio player by **ABIX Lab** — no ads, no tracking, everything stays on your device.
 
-**Current version: v4.2**
+**Current version: v4.3**
 
 ## Features
 
@@ -13,6 +13,7 @@ A lightweight Android audio player by **ABIX Lab** — no ads, no tracking, ever
 - Sleep timer
 - Day / night friendly UI that follows your system theme
 - Album-art display with a clean placeholder when no art is available
+- Independent queues for both decks, asynchronous playback recovery and a glass-inspired interface
 
 ## Download
 

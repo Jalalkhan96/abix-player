@@ -44,10 +44,14 @@ public class PlayerService extends Service {
     public float balA = 0f, balB = 0f;
     public boolean splitMode = false;
 
-    // queue (shared list context; per-deck position)
-    public final List<Uri> queueUris = new ArrayList<>();
-    public final List<String> queueTitles = new ArrayList<>();
+    // Each deck owns its queue so changing Deck A never overwrites Deck B's context.
+    private final List<Uri> queueUrisA = new ArrayList<>();
+    private final List<Uri> queueUrisB = new ArrayList<>();
+    private final List<String> queueTitlesA = new ArrayList<>();
+    private final List<String> queueTitlesB = new ArrayList<>();
     public int idxA = -1, idxB = -1;
+    private boolean preparedA = false, preparedB = false;
+    private boolean pendingPlayA = false, pendingPlayB = false;
     public boolean shuffleA = false, shuffleB = false;
     public int repeatA = 0, repeatB = 0; // 0 off, 1 all, 2 one
 
@@ -94,11 +98,18 @@ public class PlayerService extends Service {
     public void onDestroy() {
         try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
         AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am != null && deviceCallback != null) am.unregisterAudioDeviceCallback(deviceCallback);
+        if (am != null && deviceCallback != null) {
+            try { am.unregisterAudioDeviceCallback(deviceCallback); } catch (Exception ignored) {}
+        }
         cancelSleepTimer();
-        releaseDeck(deckA); releaseDeck(deckB);
+        releaseDeck(deckA);
+        releaseDeck(deckB);
+        deckA = null;
+        deckB = null;
         releaseFx();
-        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try { wakeLock.release(); } catch (Exception ignored) {}
+        }
         instance = null;
         super.onDestroy();
     }
@@ -109,82 +120,155 @@ public class PlayerService extends Service {
     // ---------- decks ----------
 
     public void setQueue(int deck, List<Uri> uris, List<String> titles, int index) {
-        queueUris.clear();
-        queueUris.addAll(uris);
-        queueTitles.clear();
-        queueTitles.addAll(titles);
-        if (deck == 0) idxA = index; else idxB = index;
+        if (deck != 0 && deck != 1) return;
+        List<Uri> targetUris = deck == 0 ? queueUrisA : queueUrisB;
+        List<String> targetTitles = deck == 0 ? queueTitlesA : queueTitlesB;
+        targetUris.clear();
+        targetTitles.clear();
+        if (uris != null) targetUris.addAll(uris);
+        if (titles != null) targetTitles.addAll(titles);
+        while (targetTitles.size() < targetUris.size()) targetTitles.add("Unknown track");
+        while (targetTitles.size() > targetUris.size()) targetTitles.remove(targetTitles.size() - 1);
+        int safeIndex = index >= 0 && index < targetUris.size() ? index : -1;
+        if (deck == 0) idxA = safeIndex; else idxB = safeIndex;
     }
 
     public void loadDeck(int deck, Uri uri, String title) {
-        MediaPlayer mp = deck == 0 ? deckA : deckB;
+        if ((deck != 0 && deck != 1) || uri == null) return;
+
+        MediaPlayer previous = deck == 0 ? deckA : deckB;
+        releaseDeck(previous);
+        final MediaPlayer mp = new MediaPlayer();
+        if (deck == 0) {
+            deckA = mp;
+            loadedA = true;
+            preparedA = false;
+            pendingPlayA = false;
+            titleA = title == null || title.trim().isEmpty() ? "Unknown track" : title;
+            uriA = uri;
+        } else {
+            deckB = mp;
+            loadedB = true;
+            preparedB = false;
+            pendingPlayB = false;
+            titleB = title == null || title.trim().isEmpty() ? "Unknown track" : title;
+            uriB = uri;
+        }
+
+        final int d = deck;
         try {
-            mp.reset();
-            mp.setDataSource(this, uri);
             mp.setOnPreparedListener(p -> {
-                attachFx(deck);
+                if (p != (d == 0 ? deckA : deckB)) return;
+                if (d == 0) preparedA = true; else preparedB = true;
+                attachFx(d);
                 applyVolumes();
+                boolean shouldPlay = d == 0 ? pendingPlayA : pendingPlayB;
+                if (d == 0) pendingPlayA = false; else pendingPlayB = false;
+                if (shouldPlay) playDeck(p);
+                updateNotification();
             });
-            final int d = deck;
-            mp.setOnCompletionListener(p -> onDeckCompleted(d));
+            mp.setOnCompletionListener(p -> onDeckCompleted(d, p));
+            mp.setOnErrorListener((p, what, extra) -> {
+                if (p == (d == 0 ? deckA : deckB)) {
+                    if (d == 0) {
+                        loadedA = false; preparedA = false; pendingPlayA = false;
+                        titleA = ""; uriA = null;
+                        deckA = new MediaPlayer();
+                    } else {
+                        loadedB = false; preparedB = false; pendingPlayB = false;
+                        titleB = ""; uriB = null;
+                        deckB = new MediaPlayer();
+                    }
+                    releaseDeck(p);
+                    updateNotification();
+                    Toast.makeText(this, "Unable to play this audio file", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            });
+            mp.setDataSource(this, uri);
             mp.prepareAsync();
-            if (deck == 0) { titleA = title; uriA = uri; loadedA = true; }
-            else { titleB = title; uriB = uri; loadedB = true; }
-            recordRecent(uri, title);
+            recordRecent(uri, titleAOrB(d));
         } catch (Exception e) {
-            if (deck == 0) loadedA = false; else loadedB = false;
+            if (d == 0 && deckA == mp) {
+                loadedA = false; preparedA = false; pendingPlayA = false;
+                titleA = ""; uriA = null; deckA = new MediaPlayer();
+            } else if (d == 1 && deckB == mp) {
+                loadedB = false; preparedB = false; pendingPlayB = false;
+                titleB = ""; uriB = null; deckB = new MediaPlayer();
+            }
+            releaseDeck(mp);
+            Toast.makeText(this, "Could not open this audio file", Toast.LENGTH_SHORT).show();
         }
         updateNotification();
     }
 
-    private void onDeckCompleted(int deck) {
+    private String titleAOrB(int deck) { return deck == 0 ? titleA : titleB; }
+
+    private void onDeckCompleted(int deck, MediaPlayer completedPlayer) {
+        if (completedPlayer != (deck == 0 ? deckA : deckB)) return;
         int repeat = deck == 0 ? repeatA : repeatB;
-        MediaPlayer mp = deck == 0 ? deckA : deckB;
         if (repeat == 2) {
-            try { mp.seekTo(0); mp.start(); } catch (Exception ignored) {}
+            try { completedPlayer.seekTo(0); completedPlayer.start(); } catch (Exception ignored) {}
             return;
         }
-        if (!queueUris.isEmpty()) next(deck, true);
+        List<Uri> queue = deck == 0 ? queueUrisA : queueUrisB;
+        if (!queue.isEmpty()) next(deck, true);
         updateNotification();
     }
 
     public void next(int deck, boolean auto) {
-        if (queueUris.isEmpty()) return;
+        List<Uri> uris = deck == 0 ? queueUrisA : queueUrisB;
+        List<String> titles = deck == 0 ? queueTitlesA : queueTitlesB;
+        if (uris.isEmpty()) return;
         boolean shuffle = deck == 0 ? shuffleA : shuffleB;
         int repeat = deck == 0 ? repeatA : repeatB;
         int idx = deck == 0 ? idxA : idxB;
         int next;
-        if (shuffle && queueUris.size() > 1) {
-            do { next = random.nextInt(queueUris.size()); } while (next == idx);
+        if (shuffle && uris.size() > 1) {
+            do { next = random.nextInt(uris.size()); } while (next == idx);
         } else {
-            next = idx + 1;
-            if (next >= queueUris.size()) {
+            next = idx < 0 ? 0 : idx + 1;
+            if (next >= uris.size()) {
                 if (auto && repeat != 1) return; // stop at end unless repeat-all
                 next = 0;
             }
         }
         if (deck == 0) idxA = next; else idxB = next;
-        loadDeck(deck, queueUris.get(next), queueTitles.get(next));
+        loadDeck(deck, uris.get(next), titles.get(next));
         playDeck(deck == 0 ? deckA : deckB);
     }
 
     public void prev(int deck) {
-        if (queueUris.isEmpty()) return;
+        List<Uri> uris = deck == 0 ? queueUrisA : queueUrisB;
+        List<String> titles = deck == 0 ? queueTitlesA : queueTitlesB;
+        if (uris.isEmpty()) return;
         int idx = deck == 0 ? idxA : idxB;
-        int prev = idx - 1;
-        if (prev < 0) prev = queueUris.size() - 1;
+        int prev = idx <= 0 ? uris.size() - 1 : idx - 1;
         if (deck == 0) idxA = prev; else idxB = prev;
-        loadDeck(deck, queueUris.get(prev), queueTitles.get(prev));
+        loadDeck(deck, uris.get(prev), titles.get(prev));
         playDeck(deck == 0 ? deckA : deckB);
     }
 
     public void playDeck(MediaPlayer mp) {
-        try { if (mp != null && !mp.isPlaying()) mp.start(); } catch (Exception ignored) {}
+        if (mp == null) return;
+        if (mp == deckA && !preparedA) {
+            if (loadedA) pendingPlayA = true;
+            updateNotification();
+            return;
+        }
+        if (mp == deckB && !preparedB) {
+            if (loadedB) pendingPlayB = true;
+            updateNotification();
+            return;
+        }
+        try { if (!mp.isPlaying()) mp.start(); } catch (Exception ignored) {}
         updateWakeLock();
         updateNotification();
     }
 
     public void pauseDeck(MediaPlayer mp) {
+        if (mp == deckA) pendingPlayA = false;
+        if (mp == deckB) pendingPlayB = false;
         try { if (mp != null && mp.isPlaying()) mp.pause(); } catch (Exception ignored) {}
         updateWakeLock();
         updateNotification();
@@ -193,12 +277,22 @@ public class PlayerService extends Service {
     public void toggleDeck(int deck) {
         MediaPlayer mp = deck == 0 ? deckA : deckB;
         if (mp == null) return;
-        try { if (mp.isPlaying()) pauseDeck(mp); else playDeck(mp); } catch (Exception ignored) {}
+        if (isPlaying(mp)) {
+            pauseDeck(mp);
+        } else if (deck == 0 && !preparedA && loadedA) {
+            pendingPlayA = !pendingPlayA;
+            updateNotification();
+        } else if (deck == 1 && !preparedB && loadedB) {
+            pendingPlayB = !pendingPlayB;
+            updateNotification();
+        } else {
+            playDeck(mp);
+        }
     }
 
     public void toggleBoth() {
-        boolean anyPlaying = isPlaying(deckA) || isPlaying(deckB);
-        if (anyPlaying) { pauseDeck(deckA); pauseDeck(deckB); }
+        boolean anyPlayingOrPending = isPlaying(deckA) || isPlaying(deckB) || pendingPlayA || pendingPlayB;
+        if (anyPlayingOrPending) { pauseDeck(deckA); pauseDeck(deckB); }
         else {
             if (loadedA) playDeck(deckA);
             if (loadedB) playDeck(deckB);
@@ -210,7 +304,9 @@ public class PlayerService extends Service {
     }
 
     private void releaseDeck(MediaPlayer mp) {
-        try { if (mp != null) { mp.stop(); mp.release(); } } catch (Exception ignored) {}
+        if (mp == null) return;
+        try { mp.stop(); } catch (Exception ignored) {}
+        try { mp.release(); } catch (Exception ignored) {}
     }
 
     // ---------- recently played ----------
@@ -347,7 +443,12 @@ public class PlayerService extends Service {
     private AudioDeviceCallback deviceCallback;
 
     private void registerHeadset() {
-        registerReceiver(noisyReceiver, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(noisyReceiver, filter, RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(noisyReceiver, filter);
+        }
         AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
         if (am == null) return;
         deviceCallback = new AudioDeviceCallback() {
