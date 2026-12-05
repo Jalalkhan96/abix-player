@@ -2118,13 +2118,26 @@ public class MainActivity extends Activity {
             try {
                 r.setDataSource(MainActivity.this, uri);
                 byte[] data = r.getEmbeddedPicture();
-                if (data != null) bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
+                if (data != null && data.length > 0) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+
+                    int sample = 1;
+                    while (bounds.outWidth / sample > 768 || bounds.outHeight / sample > 768) {
+                        sample *= 2;
+                    }
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = sample;
+                    options.inPreferredConfig = Bitmap.Config.RGB_565;
+                    bmp = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                }
             } catch (Exception ignored) {}
             try { r.release(); } catch (Exception ignored) {}
             final Bitmap result = bmp;
             if (result != null) {
                 synchronized (artCache) {
-                    if (artCache.size() > 12) artCache.clear();
+                    if (artCache.size() >= 8) artCache.clear();
                     artCache.put(key, result);
                 }
             }

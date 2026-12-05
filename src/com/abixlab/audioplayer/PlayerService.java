@@ -137,6 +137,7 @@ public class PlayerService extends Service {
         if ((deck != 0 && deck != 1) || uri == null) return;
 
         MediaPlayer previous = deck == 0 ? deckA : deckB;
+        releaseFxForDeck(deck);
         releaseDeck(previous);
         final MediaPlayer mp = new MediaPlayer();
         if (deck == 0) {
@@ -179,6 +180,7 @@ public class PlayerService extends Service {
                         titleB = ""; uriB = null;
                         deckB = new MediaPlayer();
                     }
+                    releaseFxForDeck(d);
                     releaseDeck(p);
                     updateNotification();
                     Toast.makeText(this, "Unable to play this audio file", Toast.LENGTH_SHORT).show();
@@ -196,6 +198,7 @@ public class PlayerService extends Service {
                 loadedB = false; preparedB = false; pendingPlayB = false;
                 titleB = ""; uriB = null; deckB = new MediaPlayer();
             }
+            releaseFxForDeck(d);
             releaseDeck(mp);
             Toast.makeText(this, "Could not open this audio file", Toast.LENGTH_SHORT).show();
         }
@@ -373,18 +376,29 @@ public class PlayerService extends Service {
 
     // ---------- bass boost + EQ ----------
 
+    private void releaseFxForDeck(int deck) {
+        if (deck == 0) {
+            try { if (bassA != null) bassA.release(); } catch (Exception ignored) {}
+            try { if (eqA != null) eqA.release(); } catch (Exception ignored) {}
+            bassA = null;
+            eqA = null;
+        } else {
+            try { if (bassB != null) bassB.release(); } catch (Exception ignored) {}
+            try { if (eqB != null) eqB.release(); } catch (Exception ignored) {}
+            bassB = null;
+            eqB = null;
+        }
+    }
+
     private void attachFx(int deck) {
         try {
             MediaPlayer mp = deck == 0 ? deckA : deckB;
             int session = mp.getAudioSessionId();
+            releaseFxForDeck(deck);
             if (deck == 0) {
-                if (bassA != null) bassA.release();
-                if (eqA != null) eqA.release();
                 bassA = new BassBoost(0, session);
                 eqA = new Equalizer(0, session);
             } else {
-                if (bassB != null) bassB.release();
-                if (eqB != null) eqB.release();
                 bassB = new BassBoost(0, session);
                 eqB = new Equalizer(0, session);
             }
@@ -480,8 +494,8 @@ public class PlayerService extends Service {
 
     private void onHeadsetOut() {
         if (!headsetAutoEnabled()) return;
-        wasPlayingA = isPlaying(deckA);
-        wasPlayingB = isPlaying(deckB);
+        wasPlayingA = isPlaying(deckA) || pendingPlayA;
+        wasPlayingB = isPlaying(deckB) || pendingPlayB;
         if (wasPlayingA || wasPlayingB) {
             pausedByHeadset = true;
             pauseDeck(deckA);
