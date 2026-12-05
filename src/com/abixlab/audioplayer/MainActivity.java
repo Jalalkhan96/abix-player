@@ -53,28 +53,30 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class MainActivity extends Activity {
 
-    // themes: {bg, card, accent, text, muted}
+    // themes: {background, glass surface, accent, primary text, muted text}
+    // Existing theme indexes are preserved so saved user preferences remain valid.
     private static final int[][] THEMES = {
-        {0xFFFAF5EC, 0xFFFFFDF7, 0xFFC9932B, 0xFF2B2118, 0xFF8A7B68}, // Pearl (warm gold)
-        {0xFF12160F, 0xFF1E261A, 0xFFA3B86B, 0xFFF2F5EA, 0xFF9AA88F}, // Olive Glass (botanical)
-        {0xFF0E0F14, 0xFF181A22, 0xFFB69CFF, 0xFFF4F4F8, 0xFF9B9CAB}, // Graphite
-        {0xFF0B1620, 0xFF14222F, 0xFF4FD1E0, 0xFFEFF6FA, 0xFF92A8B8}, // Deep Teal
-        {0xFF0F1713, 0xFF18251F, 0xFF7FDCA4, 0xFFF0F7F2, 0xFF9DB3A5}, // Sage
-        {0xFF1A1214, 0xFF281A1E, 0xFFFF8A6B, 0xFFFFF3EF, 0xFFBFA3A0}, // Ember
-        {0xFF000000, 0xFF0F1012, 0xFFE8C170, 0xFFF5F5F2, 0xFF8E9296}, // AMOLED
+        {0xFFF3F0E9, 0xFFFFFCF6, 0xFFB8793D, 0xFF27231E, 0xFF777168}, // Pearl
+        {0xFF111310, 0xFF1B1F1A, 0xFFB8CF8A, 0xFFF3F4EE, 0xFFA3AA9B}, // Olive Glass
+        {0xFF111214, 0xFF1C1E21, 0xFFD8B779, 0xFFF2F0EA, 0xFFA7A39A}, // Graphite
+        {0xFF10191B, 0xFF1A2729, 0xFF77C6B5, 0xFFEAF4F1, 0xFF9EB5B0}, // Deep Teal
+        {0xFF111A16, 0xFF1A2820, 0xFF95C6A3, 0xFFEAF4EC, 0xFF9FB6A5}, // Sage
+        {0xFF1A1311, 0xFF2A1D19, 0xFFE99670, 0xFFFFF1EA, 0xFFC0A59B}, // Ember
+        {0xFF000000, 0xFF0C0D0E, 0xFFE4C58A, 0xFFF6F3EC, 0xFF93918B}, // AMOLED
     };
     private static final String[] THEME_NAMES = {"Pearl", "Olive Glass", "Graphite", "Deep Teal", "Sage", "Ember", "AMOLED"};
     private static final String[] FONT_NAMES = {"Modern", "Serif", "Mono", "Compact", "Casual"};
 
-    // brand gradients (v4.3): warm gold, botanical leaf, ember
-    private static final int[] GRAD_GOLD = {0xFFF0D089, 0xFFC9932B};
-    private static final int[] GRAD_LEAF = {0xFF8FD694, 0xFF2E7D5B};
-    private static final int[] GRAD_EMBER = {0xFFFFB37A, 0xFFE0653A};
-    private static final int[] GRAD_BAR = {0xFFF0D089, 0xFF8FD694, 0xFFFFB37A};
+    // Warm metallic and botanical gradients keep the interface away from a generic blue look.
+    private static final int[] GRAD_BLUE = {0xFFE8C58A, 0xFFB8793D};
+    private static final int[] GRAD_TEAL = {0xFFA5CFAE, 0xFF547D65};
+    private static final int[] GRAD_VIOLET = {0xFFF0B38F, 0xFFB86547};
+    private static final int[] GRAD_BAR = {0xFFF2D3A0, 0xFFC28A52, 0xFF6F8D74};
 
     private SharedPreferences sp;
     private int themeIdx = 0;
@@ -116,14 +118,12 @@ public class MainActivity extends Activity {
     private final TextView[] deckTimeTot = new TextView[2];
     private final ImageView[] deckArt = new ImageView[2];
     private final String[] lastArtUri = new String[2];
-    private final Map<String, Bitmap> artCache = new java.util.LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(Map.Entry<String, Bitmap> e) { return size() > 24; }
-    };
+    private final Map<String, Bitmap> artCache = new HashMap<>();
     private final boolean[] dragging = new boolean[2];
     private int libraryTarget = 0;
     private Button targetBtn;
     private TextView sleepStatus;
-    private TextView homeLibCount;
+    private TextView libraryCountLabel;
     private EditText searchBox;
 
     // home UI
@@ -301,10 +301,11 @@ public class MainActivity extends Activity {
         ImageButton b = new ImageButton(this);
         b.setLayoutParams(new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)));
         b.setPadding(dp(9), dp(9), dp(9), dp(9));
-        TypedValue tv = new TypedValue();
-        getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
-        if (tv.resourceId != 0) b.setBackgroundResource(tv.resourceId); else b.setBackground(null);
+        b.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(alpha(theme()[2], 55)),
+            roundedBg(alpha(theme()[2], 20), 15), null));
         b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setContentDescription("Player control");
         tintMap.put(b, new int[]{res, role});
         return b;
     }
@@ -342,13 +343,14 @@ public class MainActivity extends Activity {
         return g;
     }
 
-    // v4.3 glass card: halki translucent fill + subtle roshan border
     private GradientDrawable cardBg(int color, int radiusDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(alpha(color, isLight() ? 232 : 205));
+        boolean light = isLight();
+        int top = blend(color, Color.WHITE, light ? 0.17f : 0.085f);
+        int bottom = blend(color, theme()[0], light ? 0.035f : 0.18f);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{alpha(top, light ? 246 : 228), alpha(bottom, light ? 238 : 216)});
         g.setCornerRadius(dp(radiusDp));
-        int border = isLight() ? alpha(theme()[4], 46) : alpha(0xFFFFFFFF, 30);
-        g.setStroke(dp(1), border);
+        g.setStroke(dp(1), alpha(Color.WHITE, light ? 185 : 58));
         return g;
     }
 
@@ -375,7 +377,7 @@ public class MainActivity extends Activity {
     private LinearLayout makeCard() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(16), dp(16), dp(16));
+        c.setPadding(dp(18), dp(18), dp(18), dp(18));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, dp(8), 0, dp(8));
@@ -502,6 +504,7 @@ public class MainActivity extends Activity {
         ListView lv = new ListView(this);
         lv.setLayoutParams(new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(heightDp)));
+        lv.setBackgroundColor(Color.TRANSPARENT);
         lv.setDivider(null);
         lv.setDividerHeight(0);
         lv.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -615,9 +618,11 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         hlp.setMargins(dp(12), 0, 0, 0);
-        TextView appName = makeHeading("ABIX Player", 22);
+        TextView appName = makeHeading("ABIX Player", 23);
         hTexts.addView(appName);
-        hTexts.addView(makeText("Dual-deck music and video player", 12, true));
+        TextView brandLine = makeText("TWO DECKS  •  ONE LISTENING SPACE", 10, true);
+        brandLine.setLetterSpacing(0.10f);
+        hTexts.addView(brandLine);
         header.addView(hTexts, hlp);
         root.addView(header);
 
@@ -712,22 +717,27 @@ public class MainActivity extends Activity {
         TextView greet = makeHeading(greetingText(), 30);
         greet.setPadding(dp(4), dp(6), dp(4), 0);
         page.addView(greet);
-        TextView sub = makeText("Two decks, split-ear playback, bass boost and floating video.", 14, true);
-        sub.setPadding(dp(4), dp(2), dp(4), dp(2));
+        TextView sub = makeText("Your music, shaped around the way you listen.", 14, true);
+        sub.setPadding(dp(4), dp(2), dp(4), dp(6));
         page.addView(sub);
-        homeLibCount = makeText("🎵 Loading your library…", 13, true);
-        homeLibCount.setPadding(dp(4), 0, dp(4), dp(6));
-        page.addView(homeLibCount);
-        if (!allTitles.isEmpty()) {
-            homeLibCount.setText("🎵 " + allTitles.size() + " tracks in your local library");
-        }
+
+        LinearLayout libraryMeta = row();
+        libraryMeta.setPadding(dp(4), dp(4), dp(4), dp(10));
+        TextView localLabel = makeLabel("ON-DEVICE LIBRARY");
+        libraryMeta.addView(localLabel);
+        libraryCountLabel = makeLabel("0 TRACKS");
+        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        countLp.setMargins(dp(12), 0, 0, 0);
+        libraryMeta.addView(libraryCountLabel, countLp);
+        page.addView(libraryMeta);
 
         page.addView(pageHeader(R.drawable.ic_disc, "Now on decks"));
         for (int d = 0; d < 2; d++) {
             final int deck = d;
             LinearLayout card = makeCard();
             LinearLayout r = row();
-            homeDeckPlay[d] = circlePlayBtn(d == 0 ? GRAD_GOLD : GRAD_LEAF, 54);
+            homeDeckPlay[d] = circlePlayBtn(d == 0 ? GRAD_BLUE : GRAD_TEAL, 54);
             homeDeckPlay[d].setOnClickListener(v -> {
                 PlayerService s = PlayerService.instance;
                 if (s != null) s.toggleDeck(deck);
@@ -948,7 +958,7 @@ public class MainActivity extends Activity {
         ImageView disc = new ImageView(this);
         disc.setLayoutParams(new LinearLayout.LayoutParams(dp(34), dp(34)));
         GradientDrawable dg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            deck == 0 ? GRAD_GOLD : GRAD_LEAF);
+            deck == 0 ? GRAD_BLUE : GRAD_TEAL);
         dg.setShape(GradientDrawable.OVAL);
         disc.setBackground(dg);
         disc.setImageResource(R.drawable.ic_disc);
@@ -970,7 +980,7 @@ public class MainActivity extends Activity {
         deckArt[deck].setLayoutParams(al);
         deckArt[deck].setScaleType(ImageView.ScaleType.CENTER_CROP);
         deckArt[deck].setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            deck == 0 ? GRAD_GOLD : GRAD_LEAF));
+            deck == 0 ? GRAD_BLUE : GRAD_TEAL));
         showArt(deck, null);
         deckArt[deck].setOutlineProvider(new ViewOutlineProvider() {
             @Override
@@ -1012,7 +1022,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(dp(48), dp(48));
         p1.setMargins(dp(6), 0, dp(6), 0);
         controls.addView(prev, p1);
-        deckPlay[deck] = circlePlayBtn(deck == 0 ? GRAD_GOLD : GRAD_LEAF, 66);
+        deckPlay[deck] = circlePlayBtn(deck == 0 ? GRAD_BLUE : GRAD_TEAL, 66);
         controls.addView(deckPlay[deck]);
         ImageButton next = iconBtn(R.drawable.ic_next, 48, 0);
         LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(dp(48), dp(48));
@@ -1184,38 +1194,27 @@ public class MainActivity extends Activity {
         });
         card.addView(videoView);
 
-        LinearLayout glassPanel = new LinearLayout(this);
-        glassPanel.setOrientation(LinearLayout.VERTICAL);
-        glassPanel.setBackground(cardBg(theme()[1], 18));
-        glassPanel.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams gpl = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        gpl.setMargins(0, dp(4), 0, dp(2));
-        glassPanel.setLayoutParams(gpl);
-        cardViews.add(glassPanel);
-        card.addView(glassPanel);
-
         videoSeek = makeSeek(100, 0);
-        glassPanel.addView(videoSeek);
+        card.addView(videoSeek);
         LinearLayout times = row();
         videoTimeCur = makeText("0:00", 11, true);
         times.addView(videoTimeCur, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         videoTimeTot = makeText("0:00", 11, true);
         videoTimeTot.setGravity(Gravity.END);
         times.addView(videoTimeTot);
-        glassPanel.addView(times);
+        card.addView(times);
 
         LinearLayout controls = row();
         controls.setGravity(Gravity.CENTER);
         ImageButton restart = iconBtn(R.drawable.ic_prev, 48, 0);
         controls.addView(restart);
-        videoPlayBtn = circlePlayBtn(GRAD_EMBER, 62);
+        videoPlayBtn = circlePlayBtn(GRAD_VIOLET, 62);
         LinearLayout.LayoutParams vpl = new LinearLayout.LayoutParams(dp(62), dp(62));
         vpl.setMargins(dp(10), dp(6), dp(10), dp(6));
         controls.addView(videoPlayBtn, vpl);
         ImageButton fwd = iconBtn(R.drawable.ic_next, 48, 0);
         controls.addView(fwd);
-        glassPanel.addView(controls);
+        card.addView(controls);
 
         LinearLayout r = row();
         Button pick = makeBtn("Pick video", true);
@@ -1539,7 +1538,9 @@ public class MainActivity extends Activity {
         gc.addView(sectionHeader(R.drawable.ic_tune, "General"));
         Button clearCache = makeBtn("Clear cache", false);
         clearCache.setOnClickListener(v -> {
-            deleteRecursive(getCacheDir());
+            File[] cachedFiles = getCacheDir().listFiles();
+            if (cachedFiles != null) for (File cached : cachedFiles) deleteRecursive(cached);
+            synchronized (artCache) { artCache.clear(); }
             toast("Cache cleared");
         });
         LinearLayout.LayoutParams g1 = new LinearLayout.LayoutParams(
@@ -1555,7 +1556,7 @@ public class MainActivity extends Activity {
             recreate();
         });
         gc.addView(reset);
-        gc.addView(makeText("\nABIX Player 4.1\nA dual-deck audio and video player with split-ear playback, bass boost with a three-band equalizer, background play with notification controls, headphone auto play/pause, floating overlay video, playlists, favorites and a sleep timer.", 12, true));
+        gc.addView(makeText("\nABIX Player 4.3\nA dual-deck audio and video player with split-ear playback, bass boost with a three-band equalizer, background play with notification controls, headphone auto play/pause, floating overlay video, playlists, favorites and a sleep timer.", 12, true));
         page.addView(gc);
         refreshFontChips();
     }
@@ -1758,40 +1759,30 @@ public class MainActivity extends Activity {
         allArtists.clear();
         allDurations.clear();
         allUris.clear();
-        Uri uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-        String[] proj = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION};
-        Cursor c = null;
         try {
-            c = getContentResolver().query(uri, proj,
-                MediaStore.Audio.Media.IS_MUSIC + "!=0", null, MediaStore.Audio.Media.TITLE + " ASC");
-            if (c != null) {
-                int iId = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
-                int iTitle = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
-                int iArtist = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
-                int iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
-                while (c.moveToNext()) {
-                    long id = c.getLong(iId);
-                    String title = c.getString(iTitle);
-                    String artist = c.getString(iArtist);
-                    long dur = 0;
-                    try { dur = c.getLong(iDur); } catch (Exception ignored) {}
-                    allTitles.add(title != null ? title : "Unknown title");
-                    allArtists.add(artist != null ? artist : "");
-                    allDurations.add(fmt((int) dur));
-                    allUris.add(ContentUris.withAppendedId(uri, id));
+            Uri uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+            String[] proj = {MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DURATION};
+            try (Cursor c = getContentResolver().query(uri, proj,
+                    MediaStore.Audio.Media.IS_MUSIC + "!=0", null,
+                    MediaStore.Audio.Media.TITLE + " ASC")) {
+                if (c != null) {
+                    while (c.moveToNext()) {
+                        long id = c.getLong(0);
+                        String title = c.getString(1);
+                        String artist = c.getString(2);
+                        long dur = 0;
+                        try { dur = c.getLong(3); } catch (Exception ignored) {}
+                        allTitles.add(title != null ? title : "Unknown title");
+                        allArtists.add(artist != null ? artist : "");
+                        allDurations.add(fmt((int) Math.min(dur, Integer.MAX_VALUE)));
+                        allUris.add(ContentUris.withAppendedId(uri, id));
+                    }
                 }
             }
-        } catch (Exception ignored) {
-        } finally {
-            if (c != null) { try { c.close(); } catch (Exception ignored) {} }
-        }
-        if (homeLibCount != null) {
-            homeLibCount.setText(allTitles.isEmpty()
-                ? "🎵 No music found on this device yet"
-                : "🎵 " + allTitles.size() + " tracks in your local library");
-        }
-        applyFilter("");
+        } catch (Exception ignored) {}
+        if (libraryCountLabel != null) libraryCountLabel.setText(allTitles.size() + " TRACKS");
+        applyFilter(searchBox == null ? "" : searchBox.getText().toString());
     }
 
     private void applyFilter(String q) {
@@ -1799,12 +1790,11 @@ public class MainActivity extends Activity {
         shownArtists.clear();
         shownDurations.clear();
         shownUris.clear();
-        String needle = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
+        String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         for (int i = 0; i < allTitles.size(); i++) {
             String a = allArtists.get(i);
-            String t = allTitles.get(i);
-            if (needle.isEmpty() || (t != null && t.toLowerCase(java.util.Locale.ROOT).contains(needle))
-                || (a != null && a.toLowerCase(java.util.Locale.ROOT).contains(needle))) {
+            if (needle.isEmpty() || allTitles.get(i).toLowerCase(Locale.ROOT).contains(needle)
+                || (a != null && a.toLowerCase(Locale.ROOT).contains(needle))) {
                 shownTitles.add(allTitles.get(i));
                 shownArtists.add(a);
                 shownDurations.add(allDurations.get(i));
@@ -1855,12 +1845,10 @@ public class MainActivity extends Activity {
 
     private String nameFromUri(Uri uri) {
         String n = null;
-        try {
-            Cursor c = getContentResolver().query(uri, null, null, null, null);
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
             if (c != null) {
                 int idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
                 if (idx >= 0 && c.moveToFirst()) n = c.getString(idx);
-                c.close();
             }
         } catch (Exception ignored) {}
         return n != null ? n : "Picked file";
@@ -1871,9 +1859,11 @@ public class MainActivity extends Activity {
     private void applyTheme() {
         int[] t = theme();
         boolean light = isLight();
-        root.setBackgroundColor(t[0]);
+        GradientDrawable ambient = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{t[0], blend(t[0], t[2], light ? 0.035f : 0.12f), t[0]});
+        root.setBackground(ambient);
         getWindow().setStatusBarColor(t[0]);
-        getWindow().setNavigationBarColor(t[1]);
+        getWindow().setNavigationBarColor(t[0]);
         View decor = getWindow().getDecorView();
         int fl = decor.getSystemUiVisibility();
         if (Build.VERSION.SDK_INT >= 23) {
@@ -1885,14 +1875,16 @@ public class MainActivity extends Activity {
         decor.setSystemUiVisibility(fl);
 
         for (View c : cardViews) {
-            c.setBackground(cardBg(t[1], 22));
-            c.setElevation(light ? dp(2) : 0);
+            c.setBackground(cardBg(t[1], 24));
+            c.setElevation(dp(light ? 3 : 6));
         }
         GradientDrawable nb = new GradientDrawable();
-        nb.setColor(t[1]);
+        nb.setColor(alpha(t[1], light ? 246 : 232));
+        nb.setStroke(dp(1), alpha(Color.WHITE, light ? 190 : 58));
         float rad = dp(26);
         nb.setCornerRadii(new float[]{rad, rad, rad, rad, 0, 0, 0, 0});
         navBar.setBackground(nb);
+        navBar.setElevation(dp(12));
 
         for (TextView tv : textViews) tv.setTextColor(t[3]);
         for (TextView tv : mutedViews) tv.setTextColor(t[4]);
@@ -1930,10 +1922,14 @@ public class MainActivity extends Activity {
             Drawable d = getDrawable(spec[0]).mutate();
             d.setTint(color);
             e.getKey().setImageDrawable(d);
+            e.getKey().setBackground(new RippleDrawable(
+                ColorStateList.valueOf(alpha(t[2], 55)),
+                roundedBg(alpha(t[2], 20), 15), null));
         }
         for (ListView lv : listViews) {
             lv.setSelector(new RippleDrawable(ColorStateList.valueOf(alpha(t[2], 45)), null, new ColorDrawable(Color.WHITE)));
         }
+        if (libraryCountLabel != null) stylePill(libraryCountLabel, t[2]);
         if (searchBox != null) {
             Drawable sd = getDrawable(R.drawable.ic_search).mutate();
             sd.setTint(t[4]);
@@ -2053,6 +2049,10 @@ public class MainActivity extends Activity {
             homeDeckTitle[deck].setText(parts[0]);
             homeDeckArtist[deck].setText(parts[1].isEmpty() ? "Unknown artist" : parts[1]);
         } else {
+            deckTitle[deck].setText("No track loaded");
+            deckArtist[deck].setText("Load a song to start listening");
+            homeDeckTitle[deck].setText("No track loaded");
+            homeDeckArtist[deck].setText("Pick a song from the Decks tab");
             deckStatus[deck].setText("No track");
             stylePill(deckStatus[deck], theme()[4]);
         }
@@ -2108,7 +2108,8 @@ public class MainActivity extends Activity {
 
     private void loadArt(final int deck, final Uri uri) {
         final String key = uri.toString();
-        Bitmap cached = artCache.get(key);
+        Bitmap cached;
+        synchronized (artCache) { cached = artCache.get(key); }
         if (cached != null) { showArt(deck, cached); return; }
         showArt(deck, null);
         new Thread(() -> {
@@ -2117,38 +2118,40 @@ public class MainActivity extends Activity {
             try {
                 r.setDataSource(MainActivity.this, uri);
                 byte[] data = r.getEmbeddedPicture();
-                if (data != null) bmp = decodeSampled(data, 512);
+                if (data != null && data.length > 0) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
+
+                    int sample = 1;
+                    while (bounds.outWidth / sample > 768 || bounds.outHeight / sample > 768) {
+                        sample *= 2;
+                    }
+                    BitmapFactory.Options options = new BitmapFactory.Options();
+                    options.inSampleSize = sample;
+                    options.inPreferredConfig = Bitmap.Config.RGB_565;
+                    bmp = BitmapFactory.decodeByteArray(data, 0, data.length, options);
+                }
             } catch (Exception ignored) {}
             try { r.release(); } catch (Exception ignored) {}
             final Bitmap result = bmp;
-            if (result != null) artCache.put(key, result);
+            if (result != null) {
+                synchronized (artCache) {
+                    if (artCache.size() >= 8) artCache.clear();
+                    artCache.put(key, result);
+                }
+            }
             runOnUiThread(() -> {
-                if (key.equals(lastArtUri[deck])) showArt(deck, result);
+                if (!isFinishing() && !isDestroyed() && key.equals(lastArtUri[deck])) {
+                    showArt(deck, result);
+                }
             });
         }).start();
     }
 
-    // v4.3: pehle bounds parho, phir sample size ke sath chhota decode — memory bachaao
-    private Bitmap decodeSampled(byte[] data, int maxPx) {
-        try {
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(data, 0, data.length, bounds);
-            int sample = 1;
-            int w = bounds.outWidth, h = bounds.outHeight;
-            while (w / (sample * 2) >= maxPx && h / (sample * 2) >= maxPx) sample *= 2;
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inSampleSize = sample;
-            return BitmapFactory.decodeByteArray(data, 0, data.length, o);
-        } catch (Exception e) {
-            try { return BitmapFactory.decodeByteArray(data, 0, data.length); }
-            catch (Exception ignored) { return null; }
-        }
-    }
-
     private String fmt(int ms) {
-        int sec = ms / 1000;
-        return (sec / 60) + ":" + String.format("%02d", sec % 60);
+        int sec = Math.max(0, ms) / 1000;
+        return (sec / 60) + ":" + String.format(Locale.ROOT, "%02d", sec % 60);
     }
 
     private void toast(String s) {
